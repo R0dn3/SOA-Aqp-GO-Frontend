@@ -10,7 +10,7 @@ import { useState, useEffect } from "react";
 import {
   Home, Map, CalendarCheck, Users,
   Truck, Settings, PanelLeft,
-  CreditCard, BarChart3, LogOut, Bell, LifeBuoy, MessageSquare, Workflow,
+  CreditCard, BarChart3, LogOut, Bell, LifeBuoy, MessageSquare, Workflow, Activity,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,7 @@ const navLinks = [
   { href: "/admin/soporte", icon: <LifeBuoy size={18} />, label: "Soporte" },
   { href: "/admin/mensajeria", icon: <MessageSquare size={18} />, label: "Mensajería" },
   { href: "/admin/procesos", icon: <Workflow size={18} />, label: "Procesos" },
+  { href: "/admin/bam", icon: <Activity size={18} />, label: "BAM" },
   { href: "/admin/reportes", icon: <BarChart3 size={18} />, label: "Reportes" },
 ];
 

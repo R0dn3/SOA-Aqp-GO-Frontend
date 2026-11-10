@@ -244,3 +244,52 @@ export async function descargarBpmn(): Promise<void> {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+// ── BAM ──────────────────────────────────────────────────────
+
+export interface PasoStatDto {
+  paso: string;
+  veces: number;
+  promedioMs: number;
+  maxMs: number;
+  errores: number;
+  porcentajeTiempo: number;
+}
+
+export interface PuntoBamDto {
+  inicio: string;
+  duracionMs: number;
+  estado: string;
+}
+
+export interface AlarmaBamDto {
+  nivel: "CRITICA" | "ADVERTENCIA" | "INFO";
+  codigo: string;
+  mensaje: string;
+}
+
+export interface BamDto {
+  total: number;
+  completados: number;
+  compensados: number;
+  rechazados: number;
+  fallidos: number;
+  repetidos: number;
+  tasaExito: number;
+  tasaCompensacion: number;
+  tasaRechazo: number;
+  duracionPromedioMs: number;
+  duracionP95Ms: number;
+  ultimaHora: number;
+  deadLetterPendientes: number;
+  cuelloBotella: string | null;
+  umbralDuracionMs: number;
+  pasos: PasoStatDto[];
+  serie: PuntoBamDto[];
+  alarmas: AlarmaBamDto[];
+}
+
+export async function getBam(): Promise<BamDto> {
+  const res = await api.get<BamDto>("/api/admin/bam/kpis");
+  return res.data;
+}
