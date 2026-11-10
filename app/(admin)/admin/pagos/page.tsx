@@ -1,4 +1,5 @@
 // app/(admin)/admin/pagos/page.tsx
+// app/(admin)/admin/pagos/page.tsx
 "use client";
 export const dynamic = "force-dynamic";
 import { useEffect, useState } from "react";
@@ -39,6 +40,7 @@ export default function PagosAdminPage() {
   const [pagos, setPagos] = useState<PagoAdminDto[]>([]);
   const [stats, setStats] = useState<PagoStatsDto | null>(null);
   const [metodos, setMetodos] = useState<MetodoPagoConfigDto[]>([]);
+  const [cargandoMetodos, setCargandoMetodos] = useState(true);
   const [actualizandoMetodo, setActualizandoMetodo] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
@@ -46,9 +48,18 @@ export default function PagosAdminPage() {
   const [filtroEstado, setFiltroEstado] = useState("todos");
   const [filtroMetodo, setFiltroMetodo] = useState("todos");
 
+  // Métodos de pago: carga propia, sin esperar al resto de la página.
   useEffect(() => {
-    Promise.all([getPagosAdmin(), getPagoStats(), getMetodosPago()])
-      .then(([p, s, m]) => { setPagos(p); setStats(s); setMetodos(m); })
+    getMetodosPago()
+      .then((m) => setMetodos(m))
+      .catch(() => setError("Error al cargar los métodos de pago"))
+      .finally(() => setCargandoMetodos(false));
+  }, []);
+
+  // Historial y estadísticas de pagos.
+  useEffect(() => {
+    Promise.all([getPagosAdmin(), getPagoStats()])
+      .then(([p, s]) => { setPagos(p); setStats(s); })
       .catch(() => setError("Error al cargar los pagos"))
       .finally(() => setCargando(false));
   }, []);
@@ -101,6 +112,16 @@ export default function PagosAdminPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {METODOS_ORDEN.map((m) => {
+            // Mientras llegan los datos reales no se muestra ni verde ni rojo.
+            if (cargandoMetodos) {
+              return (
+                <button key={m} disabled
+                  className="px-4 py-2 rounded-lg text-xs font-bold border flex items-center gap-2 bg-gray-50 text-gray-400 border-gray-200 opacity-70">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  {METODO_LABELS[m]}
+                </button>
+              );
+            }
             const config = metodos.find((x) => x.metodo === m);
             const activo = config?.activo ?? true;
             return (

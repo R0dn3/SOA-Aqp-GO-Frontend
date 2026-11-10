@@ -1,4 +1,4 @@
-// lib/api/admin.ts
+// lib/admin.ts
 import api from "@/lib/axios";
 
 export interface StatsDto {
@@ -198,4 +198,49 @@ export async function reprocesarEntrega(id: string): Promise<ResultadoReprocesoD
 export async function reprocesarTodas(): Promise<ResumenReprocesoDto> {
   const res = await api.post<ResumenReprocesoDto>("/api/admin/esb/entregas/reprocesar-todos");
   return res.data;
+}
+
+// ── Procesos (BPM) ───────────────────────────────────────────
+
+export interface PasoProcesoDto {
+  orden: number;
+  paso: string;
+  estado: string;
+  duracionMs: number;
+  detalle: string | null;
+}
+
+export interface CoreografiaDto {
+  auditoria: string;
+  notificaciones: string;
+  brokerFallo: boolean;
+}
+
+export interface InstanciaProcesoDto {
+  id: string;
+  proceso: string;
+  estado: string;
+  reservaId: string | null;
+  correlationId: string | null;
+  usuarioId: string | null;
+  inicio: string;
+  duracionMs: number;
+  mensaje: string | null;
+  pasos: PasoProcesoDto[];
+  coreografia: CoreografiaDto;
+}
+
+export async function getProcesos(): Promise<InstanciaProcesoDto[]> {
+  const res = await api.get<InstanciaProcesoDto[]>("/api/admin/procesos");
+  return res.data;
+}
+
+export async function descargarBpmn(): Promise<void> {
+  const res = await api.get("/api/admin/procesos/definicion/bpmn", { responseType: "blob" });
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "reservar_y_pagar.v1.bpmn";
+  a.click();
+  URL.revokeObjectURL(url);
 }

@@ -6,10 +6,11 @@ import { usePathname } from "next/navigation";
 import { logout as authLogout } from "@/lib/auth";
 import { getEntregaStats } from "@/lib/admin";
 import { useState, useEffect } from "react";
+
 import {
   Home, Map, CalendarCheck, Users,
   Truck, Settings, PanelLeft,
-  CreditCard, BarChart3, LogOut, Bell, LifeBuoy, MessageSquare,
+  CreditCard, BarChart3, LogOut, Bell, LifeBuoy, MessageSquare, Workflow,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ const navLinks = [
   { href: "/admin/pagos", icon: <CreditCard size={18} />, label: "Pagos" },
   { href: "/admin/soporte", icon: <LifeBuoy size={18} />, label: "Soporte" },
   { href: "/admin/mensajeria", icon: <MessageSquare size={18} />, label: "Mensajería" },
+  { href: "/admin/procesos", icon: <Workflow size={18} />, label: "Procesos" },
   { href: "/admin/reportes", icon: <BarChart3 size={18} />, label: "Reportes" },
 ];
 
