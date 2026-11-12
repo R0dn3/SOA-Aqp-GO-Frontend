@@ -65,7 +65,8 @@ function coloresAsync(valor?: string): Colores {
         case "FALLIDA": return C_ERROR;
         case "EN_PROCESO": return C_COMP;
         case "SIN_FALLOS": return C_INFO;
-        case "SIN_REGISTRO": return C_GRIS;
+        case "SIN_REGISTRO":
+        case "SIN_ORDENES": return C_GRIS;
         default: return C_VACIO;
     }
 }
@@ -77,6 +78,7 @@ const ASYNC_LABELS: Record<string, string> = {
     EN_PROCESO: "En proceso",
     SIN_FALLOS: "Sin fallos pendientes",
     SIN_REGISTRO: "Sin registro",
+    SIN_ORDENES: "Sin órdenes",
     NO_APLICA: "No aplica",
 };
 
@@ -95,11 +97,17 @@ function Diagrama({ inst }: { inst: InstanciaProcesoDto | null }) {
     const cxPublish = X0 + 6 * (BOX_W + GAP) + BOX_W / 2;
 
     const coreo = inst?.coreografia;
+    // El campo "proveedores" lo agrega el backend (módulo B2B)
+    const valorProveedores = (coreo as { proveedores?: string } | undefined)?.proveedores;
     const cRabbit: Colores = !inst || !pasoDe("ESB-PUBLISH")
         ? C_VACIO
         : coreo?.brokerFallo ? C_ERROR : C_OK;
-    const cNotif = coloresAsync(coreo?.notificaciones);
-    const cAudit = coloresAsync(coreo?.auditoria);
+
+    const suscriptores = [
+        { cx: cxPublish - 260, titulo: "Notificaciones", valor: coreo?.notificaciones, c: coloresAsync(coreo?.notificaciones) },
+        { cx: cxPublish - 130, titulo: "Auditoría", valor: coreo?.auditoria, c: coloresAsync(coreo?.auditoria) },
+        { cx: cxPublish, titulo: "Proveedores B2B", valor: valorProveedores, c: coloresAsync(valorProveedores) },
+    ];
 
     return (
         <svg viewBox="0 0 900 335" className="w-full h-auto">
@@ -165,10 +173,7 @@ function Diagrama({ inst }: { inst: InstanciaProcesoDto | null }) {
                 RabbitMQ
             </text>
 
-            {[
-                { cx: cxPublish - 100, titulo: "Notificaciones", valor: coreo?.notificaciones, c: cNotif },
-                { cx: cxPublish + 32, titulo: "Auditoría", valor: coreo?.auditoria, c: cAudit },
-            ].map((s) => (
+            {suscriptores.map((s) => (
                 <g key={s.titulo}>
                     <line x1={cxPublish} y1="248" x2={s.cx} y2="268"
                         stroke="#9ca3af" strokeWidth="1.5" markerEnd="url(#flecha)" />

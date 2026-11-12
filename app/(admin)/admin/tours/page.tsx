@@ -1,3 +1,4 @@
+//(admin)\admin\tours\page.tsx
 "use client";
 export const dynamic = "force-dynamic";
 import { useEffect, useState } from "react";
@@ -29,10 +30,10 @@ import { togglePaquete, eliminarPaquete } from "@/lib/paquetes";
 
 export default function ToursAdminPage() {
   const router = useRouter();
-  const [paquetes, setPaquetes]         = useState<PaqueteAdminDto[]>([]);
-  const [cargando, setCargando]         = useState(true);
-  const [error, setError]               = useState("");
-  const [search, setSearch]             = useState("");
+  const [paquetes, setPaquetes] = useState<PaqueteAdminDto[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   const [filtroEstado, setFiltroEstado] = useState<"todos" | "activo" | "inactivo">("todos");
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
@@ -58,7 +59,7 @@ export default function ToursAdminPage() {
   }
 
   // Filtrado local
-  const filtered = paquetes.filter((p) => {
+  const filtered = [...paquetes].sort((a, b) => a.nombre.localeCompare(b.nombre)).filter((p) => {
     const matchSearch =
       p.nombre.toLowerCase().includes(search.toLowerCase()) ||
       p.lugares.some((l) => l.toLowerCase().includes(search.toLowerCase()));
@@ -87,9 +88,9 @@ export default function ToursAdminPage() {
   }
 
   // Stats locales calculadas desde los datos
-  const activos          = paquetes.filter((p) => p.activo).length;
-  const totalReservas    = paquetes.reduce((a, p) => a + p.totalReservas, 0);
-  const ingresosTotal    = paquetes.reduce((a, p) => a + p.ingresosTotales, 0);
+  const activos = paquetes.filter((p) => p.activo).length;
+  const totalReservas = paquetes.reduce((a, p) => a + p.totalReservas, 0);
+  const ingresosTotal = paquetes.reduce((a, p) => a + p.ingresosTotales, 0);
 
   if (cargando) return (
     <div className="flex items-center justify-center h-64">
@@ -235,7 +236,7 @@ export default function ToursAdminPage() {
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-48">
                         <DropdownMenuItem className="gap-2"
-                          >
+                        >
                           <Eye className="h-4 w-4" /> Ver detalle
                         </DropdownMenuItem>
                         <DropdownMenuItem className="gap-2"
@@ -276,8 +277,8 @@ export default function ToursAdminPage() {
               {confirmDialog.tipo === "eliminar"
                 ? <>Estás a punto de eliminar <strong>{confirmDialog.paquete?.nombre}</strong>. Esta acción no se puede deshacer.</>
                 : confirmDialog.paquete?.activo
-                ? <>El paquete <strong>{confirmDialog.paquete?.nombre}</strong> dejará de aparecer en la web.</>
-                : <>El paquete <strong>{confirmDialog.paquete?.nombre}</strong> volverá a estar disponible.</>}
+                  ? <>El paquete <strong>{confirmDialog.paquete?.nombre}</strong> dejará de aparecer en la web.</>
+                  : <>El paquete <strong>{confirmDialog.paquete?.nombre}</strong> volverá a estar disponible.</>}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

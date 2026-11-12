@@ -1,15 +1,28 @@
 // components/layout/CampanaNotificaciones.tsx
+// components/layout/CampanaNotificaciones.tsx
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCheck, CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { Bell, CheckCheck, CheckCircle2, XCircle, Clock, Loader2 } from "lucide-react";
 import {
     getNotificaciones, getNoLeidas, marcarLeida, marcarTodasLeidas,
     NotificacionDto,
 } from "@/lib/notificaciones";
 
 const INTERVALO_MS = 15000;
+
+function IconoNotificacion({ tipo }: { tipo: string }) {
+    switch (tipo) {
+        case "RESERVA_CONFIRMADA":
+        case "SERVICIOS_CONFIRMADOS":
+            return <CheckCircle2 className="w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5" />;
+        case "SERVICIOS_PENDIENTES":
+            return <Clock className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />;
+        default:
+            return <XCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />;
+    }
+}
 
 export default function CampanaNotificaciones() {
     const [abierto, setAbierto] = useState(false);
@@ -123,11 +136,7 @@ export default function CampanaNotificaciones() {
                                     onClick={() => { abrirNotificacion(n); setAbierto(false); }}
                                     className={`flex gap-3 px-4 py-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors ${n.leida ? "" : "bg-orange-50/60"}`}
                                 >
-                                    {n.tipo === "RESERVA_CONFIRMADA" ? (
-                                        <CheckCircle2 className="w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5" />
-                                    ) : (
-                                        <XCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
-                                    )}
+                                    <IconoNotificacion tipo={n.tipo} />
                                     <div className="min-w-0">
                                         <p className={`text-sm text-gray-800 ${n.leida ? "" : "font-semibold"}`}>
                                             {n.mensaje}

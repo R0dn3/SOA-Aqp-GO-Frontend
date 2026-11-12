@@ -213,6 +213,7 @@ export interface PasoProcesoDto {
 export interface CoreografiaDto {
   auditoria: string;
   notificaciones: string;
+  proveedores: string;
   brokerFallo: boolean;
 }
 
@@ -240,7 +241,7 @@ export async function descargarBpmn(): Promise<void> {
   const url = URL.createObjectURL(res.data as Blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "reservar_y_pagar.v1.bpmn";
+  a.download = "reservar_y_pagar.v2.bpmn";
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -291,5 +292,90 @@ export interface BamDto {
 
 export async function getBam(): Promise<BamDto> {
   const res = await api.get<BamDto>("/api/admin/bam/kpis");
+  return res.data;
+}
+
+// ── Catálogo de servicios (gobierno SOA) ─────────────────────
+
+export interface ServicioDto {
+  id: string;
+  nombre: string;
+  tipo: string;
+  capa: string;
+  protocolo: "REST" | "SOAP";
+  version: string;
+  propietario: string;
+  estado: string;
+  acceso: string;
+  descripcion: string;
+  slaMs: number;
+  endpoints: string[];
+  llamadas: number;
+  promedioMs: number;
+  maxMs: number;
+  errores: number;
+  cumplimientoSla: "CUMPLE" | "NO_CUMPLE" | "SIN_DATOS";
+}
+
+export interface ContratoDto {
+  nombre: string;
+  wsdl: string;
+}
+
+export interface CatalogoDto {
+  servicios: ServicioDto[];
+  contratos: ContratoDto[];
+}
+
+export async function getCatalogo(): Promise<CatalogoDto> {
+  const res = await api.get<CatalogoDto>("/api/admin/esb/catalogo");
+  return res.data;
+}
+
+// ── B2B Proveedores ──────────────────────────────────────────
+
+export interface OrdenProveedorDto {
+  id: string;
+  reservaId: string;
+  proveedorId: string;
+  proveedorNombre: string;
+  tipoProveedor: string;
+  rol: string;
+  estado: "ACEPTADA" | "RECHAZADA" | "ANULADA";
+  motivo: string | null;
+  detalle: string | null;
+  correlationId: string | null;
+  creadaEn: string;
+  actualizadaEn: string;
+}
+
+export interface ConfigB2bDto {
+  proveedoresDisponibles: boolean;
+}
+
+export async function getOrdenesB2b(): Promise<OrdenProveedorDto[]> {
+  const res = await api.get<OrdenProveedorDto[]>("/api/admin/b2b/ordenes");
+  return res.data;
+}
+
+export async function getConfigB2b(): Promise<ConfigB2bDto> {
+  const res = await api.get<ConfigB2bDto>("/api/admin/b2b/config");
+  return res.data;
+}
+
+export async function actualizarConfigB2b(proveedoresDisponibles: boolean): Promise<ConfigB2bDto> {
+  const res = await api.patch<ConfigB2bDto>("/api/admin/b2b/config", { proveedoresDisponibles });
+  return res.data;
+}
+
+// ── B2B: caída simulada por proveedor ────────────────────────
+
+export async function getProveedoresCaidos(): Promise<string[]> {
+  const res = await api.get<string[]>("/api/admin/b2b/proveedores-caidos");
+  return res.data;
+}
+
+export async function setDisponibilidadProveedor(id: string, disponible: boolean): Promise<string[]> {
+  const res = await api.patch<string[]>(`/api/admin/b2b/proveedores/${id}/disponibilidad`, { disponible });
   return res.data;
 }
