@@ -215,6 +215,7 @@ export interface CoreografiaDto {
   notificaciones: string;
   proveedores: string;
   brokerFallo: boolean;
+  proveedoresFallaRapida?: boolean; // true: circuito abierto, no se llamó a la empresa
 }
 
 export interface InstanciaProcesoDto {
@@ -241,7 +242,7 @@ export async function descargarBpmn(): Promise<void> {
   const url = URL.createObjectURL(res.data as Blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "reservar_y_pagar.v2.bpmn";
+  a.download = "reservar_y_pagar.v3.bpmn";
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -341,7 +342,7 @@ export interface OrdenProveedorDto {
   proveedorNombre: string;
   tipoProveedor: string;
   rol: string;
-  estado: "ACEPTADA" | "RECHAZADA" | "ANULADA";
+  estado: "PENDIENTE" | "ACEPTADA" | "RECHAZADA" | "ANULADA";
   motivo: string | null;
   detalle: string | null;
   correlationId: string | null;
@@ -349,33 +350,57 @@ export interface OrdenProveedorDto {
   actualizadaEn: string;
 }
 
-export interface ConfigB2bDto {
-  proveedoresDisponibles: boolean;
-}
-
 export async function getOrdenesB2b(): Promise<OrdenProveedorDto[]> {
   const res = await api.get<OrdenProveedorDto[]>("/api/admin/b2b/ordenes");
   return res.data;
 }
 
-export async function getConfigB2b(): Promise<ConfigB2bDto> {
-  const res = await api.get<ConfigB2bDto>("/api/admin/b2b/config");
+// ── B2B: modos de falla e interruptor de circuito por proveedor ──
+
+export type ModoProveedor = "NORMAL" | "CAIDO" | "LENTO" | "INTERMITENTE";
+export type EstadoCircuito = "CERRADO" | "ABIERTO" | "SEMIABIERTO";
+
+export interface EstadoProveedorDto {
+  proveedorId: string;
+  modo: ModoProveedor;
+  circuito: EstadoCircuito;
+  fallasSeguidas: number;
+  reabreEnSeg: number;
+}
+
+export interface EstadosB2bDto {
+  umbral: number;
+  abiertoSeg: number;
+  timeoutMs: number;
+  proveedores: EstadoProveedorDto[];
+}
+
+export async function getEstadosProveedores(): Promise<EstadosB2bDto> {
+  const res = await api.get<EstadosB2bDto>("/api/admin/b2b/proveedores-estado");
   return res.data;
 }
 
-export async function actualizarConfigB2b(proveedoresDisponibles: boolean): Promise<ConfigB2bDto> {
-  const res = await api.patch<ConfigB2bDto>("/api/admin/b2b/config", { proveedoresDisponibles });
+export async function setModoProveedor(id: string, modo: ModoProveedor): Promise<EstadosB2bDto> {
+  const res = await api.patch<EstadosB2bDto>(`/api/admin/b2b/proveedores/${id}/modo`, { modo });
   return res.data;
 }
 
-// ── B2B: caída simulada por proveedor ────────────────────────
-
-export async function getProveedoresCaidos(): Promise<string[]> {
-  const res = await api.get<string[]>("/api/admin/b2b/proveedores-caidos");
+export async function setModoTodos(modo: ModoProveedor): Promise<EstadosB2bDto> {
+  const res = await api.patch<EstadosB2bDto>("/api/admin/b2b/proveedores/modo", { modo });
   return res.data;
 }
 
-export async function setDisponibilidadProveedor(id: string, disponible: boolean): Promise<string[]> {
-  const res = await api.patch<string[]>(`/api/admin/b2b/proveedores/${id}/disponibilidad`, { disponible });
+export async function restablecerCircuito(id: string): Promise<EstadosB2bDto> {
+  const res = await api.post<EstadosB2bDto>(`/api/admin/b2b/proveedores/${id}/circuito/restablecer`);
+  return res.data;
+}
+
+// ── BPMN como texto (para dibujarlo en pantalla) ─────────────
+export async function getBpmnXml(version = 3): Promise<string> {
+  const res = await api.get<string>("/api/admin/procesos/definicion/bpmn", {
+    params: { version },
+    responseType: "text",
+    transformResponse: (d) => d,
+  });
   return res.data;
 }

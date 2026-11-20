@@ -1,7 +1,7 @@
 //(admin)\admin\proveedores\page.tsx
 "use client";
 export const dynamic = "force-dynamic";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow,
@@ -21,10 +21,15 @@ import {
 import {
   MoreHorizontal, Plus, Search, Truck,
   Hotel, UtensilsCrossed, Loader2, AlertCircle,
-  Power, PowerOff, // [B2B]
+  Power, PowerOff, Timer, Shuffle, RotateCcw,
 } from "lucide-react";
 import api from "@/lib/axios";
-import { getProveedoresCaidos, setDisponibilidadProveedor } from "@/lib/admin"; // [B2B]
+import {
+  getEstadosProveedores, setModoProveedor, setModoTodos, restablecerCircuito,
+  EstadosB2bDto, EstadoProveedorDto, ModoProveedor,
+} from "@/lib/admin";
+
+type Protocolo = "REST" | "SOAP";
 
 interface Proveedor {
   id: string;
@@ -33,6 +38,7 @@ interface Proveedor {
   telefono?: string;
   email?: string;
   notas?: string;
+  protocolo?: Protocolo;
 }
 
 const TIPO_STYLES: Record<string, { color: string; icon: React.ReactNode }> = {
@@ -41,8 +47,38 @@ const TIPO_STYLES: Record<string, { color: string; icon: React.ReactNode }> = {
   RESTAURANTE: { color: "bg-amber-100 text-amber-700 border-amber-200", icon: <UtensilsCrossed className="h-3 w-3" /> },
 };
 
+// Cómo recibe cada empresa las órdenes B2B: REST (JSON) o SOAP (XML)
+const PROTOCOLO_STYLES: Record<Protocolo, string> = {
+  REST: "bg-sky-50 text-sky-700 border-sky-200",
+  SOAP: "bg-indigo-50 text-indigo-700 border-indigo-200",
+};
+
+// Modos de falla simulados (el proveedor es una empresa externa)
+const MODOS: { valor: ModoProveedor; etiqueta: string; color: string; icono: React.ReactNode }[] = [
+  { valor: "NORMAL", etiqueta: "Normal", color: "bg-emerald-50 text-emerald-700 border-emerald-200", icono: <Power className="h-3 w-3" /> },
+  { valor: "CAIDO", etiqueta: "Caído (503)", color: "bg-red-50 text-red-600 border-red-200", icono: <PowerOff className="h-3 w-3" /> },
+  { valor: "LENTO", etiqueta: "Lento", color: "bg-amber-50 text-amber-700 border-amber-200", icono: <Timer className="h-3 w-3" /> },
+  { valor: "INTERMITENTE", etiqueta: "Intermitente", color: "bg-violet-50 text-violet-700 border-violet-200", icono: <Shuffle className="h-3 w-3" /> },
+];
+
+const CIRCUITO_STYLES: Record<string, string> = {
+  CERRADO: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  ABIERTO: "bg-red-50 text-red-600 border-red-200",
+  SEMIABIERTO: "bg-amber-50 text-amber-700 border-amber-200",
+};
+
+const CIRCUITO_LABELS: Record<string, string> = {
+  CERRADO: "Cerrado",
+  ABIERTO: "Abierto",
+  SEMIABIERTO: "Semiabierto",
+};
+
+const ESTADO_NORMAL = (id: string): EstadoProveedorDto => ({
+  proveedorId: id, modo: "NORMAL", circuito: "CERRADO", fallasSeguidas: 0, reabreEnSeg: 0,
+});
+
 const FORM_VACIO: Omit<Proveedor, "id"> = {
-  nombre: "", tipo: "TRANSPORTE", telefono: "", email: "", notas: "",
+  nombre: "", tipo: "TRANSPORTE", telefono: "", email: "", notas: "", protocolo: "REST",
 };
 
 export default function ProveedoresPage() {
@@ -63,24 +99,78 @@ export default function ProveedoresPage() {
   const [confirmEliminar, setConfirmEliminar] = useState<Proveedor | null>(null);
   const [eliminando, setEliminando] = useState(false);
 
-  // [B2B] Caída simulada por proveedor
-  const [caidos, setCaidos] = useState<string[]>([]);
-  const [confirmCaida, setConfirmCaida] = useState<Proveedor | null>(null);
-  const [cambiandoCaida, setCambiandoCaida] = useState(false);
+  // Modos de falla e interruptor de circuito (B2B)
+  const [estados, setEstados] = useState<EstadosB2bDto | null>(null);
+  const [cambiando, setCambiando] = useState<string | null>(null); // id del proveedor o "todos"
 
-  useEffect(() => { cargar(); }, []);
+  const cargarEstados = useCallback(async () => {
+    try {
+      setEstados(await getEstadosProveedores());
+    } catch {
+      // si el endpoint no responde, todo se muestra como Normal / Cerrado
+    }
+  }, []);
 
-  async function cargar() {
+  const cargar = useCallback(async () => {
     setCargando(true);
     try {
       const res = await api.get<Proveedor[]>("/api/proveedores");
       setProveedores(res.data);
-      // [B2B] si el endpoint de caídas no responde, se muestra todo como disponible
-      setCaidos(await getProveedoresCaidos().catch(() => []));
+      await cargarEstados();
     } catch {
       setError("Error al cargar los proveedores");
     } finally {
       setCargando(false);
+    }
+  }, [cargarEstados]);
+
+  useEffect(() => { cargar(); }, [cargar]);
+
+  // El estado del circuito cambia solo (se abre, se cierra): se refresca cada 3 s
+  useEffect(() => {
+    const t = setInterval(cargarEstados, 3000);
+    return () => clearInterval(t);
+  }, [cargarEstados]);
+
+  const estadoDe = (id: string): EstadoProveedorDto =>
+    estados?.proveedores.find((e) => e.proveedorId === id) ?? ESTADO_NORMAL(id);
+
+  // Tiempo límite en segundos con coma decimal (1,5)
+  const timeoutSeg = String(estados ? estados.timeoutMs / 1000 : 1.5).replace(".", ",");
+
+  async function cambiarModo(p: Proveedor, modo: ModoProveedor) {
+    setCambiando(p.id);
+    try {
+      setEstados(await setModoProveedor(p.id, modo));
+      setError("");
+    } catch {
+      setError("No se pudo cambiar el modo del proveedor");
+    } finally {
+      setCambiando(null);
+    }
+  }
+
+  async function cambiarTodos(modo: ModoProveedor) {
+    setCambiando("todos");
+    try {
+      setEstados(await setModoTodos(modo));
+      setError("");
+    } catch {
+      setError("No se pudo cambiar el modo de los proveedores");
+    } finally {
+      setCambiando(null);
+    }
+  }
+
+  async function cerrarCircuito(p: Proveedor) {
+    setCambiando(p.id);
+    try {
+      setEstados(await restablecerCircuito(p.id));
+      setError("");
+    } catch {
+      setError("No se pudo restablecer el circuito");
+    } finally {
+      setCambiando(null);
     }
   }
 
@@ -93,7 +183,10 @@ export default function ProveedoresPage() {
 
   function abrirEditar(p: Proveedor) {
     setEditando(p);
-    setForm({ nombre: p.nombre, tipo: p.tipo, telefono: p.telefono || "", email: p.email || "", notas: p.notas || "" });
+    setForm({
+      nombre: p.nombre, tipo: p.tipo, telefono: p.telefono || "", email: p.email || "",
+      notas: p.notas || "", protocolo: p.protocolo || "REST",
+    });
     setErrorForm("");
     setModalOpen(true);
   }
@@ -128,24 +221,6 @@ export default function ProveedoresPage() {
       setError("Error al eliminar el proveedor");
     } finally {
       setEliminando(false);
-    }
-  }
-
-  // [B2B] Simular caída / restablecer un proveedor
-  async function cambiarCaida() {
-    if (!confirmCaida) return;
-    const estaCaido = caidos.includes(confirmCaida.id);
-    setCambiandoCaida(true);
-    try {
-      // si ya está caído, se restablece (disponible = true); si no, se simula la caída
-      const lista = await setDisponibilidadProveedor(confirmCaida.id, estaCaido);
-      setCaidos(lista);
-      setError("");
-    } catch {
-      setError("No se pudo cambiar la disponibilidad del proveedor");
-    } finally {
-      setCambiandoCaida(false);
-      setConfirmCaida(null);
     }
   }
 
@@ -196,6 +271,36 @@ export default function ProveedoresPage() {
         ))}
       </div>
 
+      {/* Simulación de fallas */}
+      <div className="bg-white border rounded-xl p-5 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-gray-800">Simulación de fallas de las empresas</h3>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Cada proveedor es una empresa externa que recibe las órdenes de AQP Go por REST (JSON) o por SOAP (XML),
+            según su protocolo. Cambia su modo desde el menú ⋯ de la tabla, o aplica el mismo modo a todos.
+            Cada llamada de AQP Go tiene un tiempo límite de {timeoutSeg} s y se reintenta;
+            tras {estados?.umbral ?? 3} fallas seguidas el interruptor de circuito se abre {estados?.abiertoSeg ?? 20} s
+            y las llamadas fallan al instante, sin esperar.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-gray-500 mr-1">Todos los proveedores:</span>
+          {MODOS.map((m) => (
+            <button key={m.valor}
+              disabled={cambiando !== null}
+              onClick={() => cambiarTodos(m.valor)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1.5 disabled:opacity-50 hover:brightness-95 ${m.color}`}>
+              {cambiando === "todos" ? <Loader2 className="h-3 w-3 animate-spin" /> : m.icono}
+              {m.etiqueta}
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] text-gray-400">
+          Caído: responde 503 · Lento: responde después del tiempo límite · Intermitente: falla las primeras llamadas y luego responde.
+          Al volver a Normal el circuito también se cierra.
+        </p>
+      </div>
+
       {/* Filtros */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1 max-w-sm">
@@ -222,6 +327,9 @@ export default function ProveedoresPage() {
             <TableRow className="bg-gray-50">
               <TableHead>Nombre</TableHead>
               <TableHead>Tipo</TableHead>
+              <TableHead>Protocolo</TableHead>
+              <TableHead>Modo</TableHead>
+              <TableHead>Interruptor de circuito</TableHead>
               <TableHead>Email</TableHead>
               <TableHead>Teléfono</TableHead>
               <TableHead className="w-[60px]" />
@@ -230,37 +338,54 @@ export default function ProveedoresPage() {
           <TableBody>
             {cargando ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-12">
+                <TableCell colSpan={8} className="text-center py-12">
                   <Loader2 className="h-6 w-6 animate-spin mx-auto text-[#d4663a]" />
                 </TableCell>
               </TableRow>
             ) : filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-12 text-gray-400">
+                <TableCell colSpan={8} className="text-center py-12 text-gray-400">
                   No se encontraron proveedores
                 </TableCell>
               </TableRow>
             ) : filtered.map((p) => {
-              const caido = caidos.includes(p.id); // [B2B]
+              const est = estadoDe(p.id);
+              const modo = MODOS.find((m) => m.valor === est.modo) ?? MODOS[0];
+              const ocupado = cambiando === p.id;
+              const proto: Protocolo = p.protocolo === "SOAP" ? "SOAP" : "REST";
               return (
                 <TableRow key={p.id} className="hover:bg-gray-50/50">
-                  <TableCell className="font-medium text-gray-800">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {p.nombre}
-                      {/* [B2B] */}
-                      {caido && (
-                        <Badge variant="outline" className="gap-1 bg-red-50 text-red-600 border-red-200 text-[11px]">
-                          <PowerOff className="h-3 w-3" /> proveedor desactivado
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
+                  <TableCell className="font-medium text-gray-800">{p.nombre}</TableCell>
                   <TableCell>
                     <Badge variant="outline"
                       className={`gap-1 ${TIPO_STYLES[p.tipo]?.color}`}>
                       {TIPO_STYLES[p.tipo]?.icon}
                       {p.tipo.charAt(0) + p.tipo.slice(1).toLowerCase()}
                     </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className={`font-mono text-[11px] ${PROTOCOLO_STYLES[proto]}`}>
+                      {proto}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className={`gap-1 ${modo.color}`}>
+                      {ocupado ? <Loader2 className="h-3 w-3 animate-spin" /> : modo.icono}
+                      {modo.etiqueta}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge variant="outline" className={CIRCUITO_STYLES[est.circuito]}>
+                        {CIRCUITO_LABELS[est.circuito]}
+                      </Badge>
+                      <span className="text-[11px] text-gray-400">
+                        {est.circuito === "ABIERTO" && `reabre en ${est.reabreEnSeg} s`}
+                        {est.circuito === "SEMIABIERTO" && "prueba pendiente"}
+                        {est.circuito === "CERRADO" && est.fallasSeguidas > 0 &&
+                          `${est.fallasSeguidas}/${estados?.umbral ?? 3} fallas`}
+                      </span>
+                    </div>
                   </TableCell>
                   <TableCell className="text-sm text-gray-600">{p.email || "—"}</TableCell>
                   <TableCell className="text-sm text-gray-600">{p.telefono || "—"}</TableCell>
@@ -275,12 +400,25 @@ export default function ProveedoresPage() {
                         <DropdownMenuItem className="gap-2" onClick={() => abrirEditar(p)}>
                           Editar
                         </DropdownMenuItem>
-                        {/* [B2B] */}
-                        <DropdownMenuItem className="gap-2" onClick={() => setConfirmCaida(p)}>
-                          {caido
-                            ? <><Power className="h-4 w-4 text-emerald-500" /> Restablecer</>
-                            : <><PowerOff className="h-4 w-4 text-amber-500" /> Desactivar</>}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem disabled className="text-[11px] uppercase tracking-wide">
+                          Modo de falla
                         </DropdownMenuItem>
+                        {MODOS.map((m) => (
+                          <DropdownMenuItem key={m.valor} className="gap-2"
+                            onClick={() => cambiarModo(p, m.valor)}>
+                            {m.icono} {m.etiqueta}
+                            {est.modo === m.valor && <span className="ml-auto text-[10px] text-gray-400">actual</span>}
+                          </DropdownMenuItem>
+                        ))}
+                        {est.circuito !== "CERRADO" && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem className="gap-2" onClick={() => cerrarCircuito(p)}>
+                              <RotateCcw className="h-4 w-4 text-emerald-500" /> Restablecer circuito
+                            </DropdownMenuItem>
+                          </>
+                        )}
                         <DropdownMenuSeparator />
                         <DropdownMenuItem className="gap-2 text-red-600 focus:text-red-600"
                           onClick={() => setConfirmEliminar(p)}>
@@ -321,16 +459,31 @@ export default function ProveedoresPage() {
                 placeholder="Ej. Transportes Colca SAC" className="mt-1" />
             </div>
 
-            <div>
-              <label className="text-sm font-medium text-gray-700">Tipo</label>
-              <select value={form.tipo}
-                onChange={(e) => setForm({ ...form, tipo: e.target.value as Proveedor["tipo"] })}
-                className="w-full mt-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#d4663a]/30 focus:border-[#d4663a]">
-                <option value="TRANSPORTE">Transporte</option>
-                <option value="HOTEL">Hotel</option>
-                <option value="RESTAURANTE">Restaurante</option>
-              </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-sm font-medium text-gray-700">Tipo</label>
+                <select value={form.tipo}
+                  onChange={(e) => setForm({ ...form, tipo: e.target.value as Proveedor["tipo"] })}
+                  className="w-full mt-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#d4663a]/30 focus:border-[#d4663a]">
+                  <option value="TRANSPORTE">Transporte</option>
+                  <option value="HOTEL">Hotel</option>
+                  <option value="RESTAURANTE">Restaurante</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-sm font-medium text-gray-700">Protocolo</label>
+                <select value={form.protocolo ?? "REST"}
+                  onChange={(e) => setForm({ ...form, protocolo: e.target.value as Protocolo })}
+                  className="w-full mt-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#d4663a]/30 focus:border-[#d4663a]">
+                  <option value="REST">REST (JSON)</option>
+                  <option value="SOAP">SOAP (XML)</option>
+                </select>
+              </div>
             </div>
+            <p className="text-[11px] text-gray-400 -mt-2">
+              Cómo recibe esta empresa las órdenes de AQP Go. El documento es el mismo (ORDERS / ORDCHG);
+              solo cambia cómo viaja. Las empresas SOAP publican su contrato WSDL.
+            </p>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -362,33 +515,6 @@ export default function ProveedoresPage() {
             <Button className="bg-[#d4663a] hover:bg-[#b8532e]" onClick={guardar} disabled={guardando}>
               {guardando && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               {editando ? "Guardar cambios" : "Crear proveedor"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* [B2B] Dialog confirmar simular caída / restablecer */}
-      <Dialog open={!!confirmCaida} onOpenChange={(o) => !o && !cambiandoCaida && setConfirmCaida(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>
-              {confirmCaida && caidos.includes(confirmCaida.id)
-                ? "¿Restablecer proveedor?"
-                : "¿Desactivar proveedor?"}
-            </DialogTitle>
-            <DialogDescription>
-              {confirmCaida && caidos.includes(confirmCaida.id)
-                ? <><strong>{confirmCaida.nombre}</strong> volverá a responder las órdenes B2B.</>
-                : <><strong>{confirmCaida?.nombre}</strong> dejará de responder las órdenes B2B (HTTP 503).</>}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmCaida(null)} disabled={cambiandoCaida}>
-              Cancelar
-            </Button>
-            <Button className="bg-[#d4663a] hover:bg-[#b8532e]" onClick={cambiarCaida} disabled={cambiandoCaida}>
-              {cambiandoCaida && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {confirmCaida && caidos.includes(confirmCaida.id) ? "Sí, restablecer" : "Sí, desactivar"}
             </Button>
           </DialogFooter>
         </DialogContent>

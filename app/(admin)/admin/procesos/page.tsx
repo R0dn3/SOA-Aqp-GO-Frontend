@@ -10,9 +10,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RefreshCw, Loader2, AlertCircle, Download } from "lucide-react";
 import {
-    getProcesos, descargarBpmn,
+    getProcesos, descargarBpmn, getBpmnXml,
     InstanciaProcesoDto, PasoProcesoDto,
 } from "@/lib/admin";
+
+import DiagramaBpmn from "@/components/procesos/DiagramaBpmn";
+import { colorearBpmn } from "@/lib/bpmnColor";
 
 const ESTADO_STYLES: Record<string, string> = {
     COMPLETADO: "bg-emerald-100 text-emerald-700 border-emerald-200",
@@ -28,6 +31,14 @@ const PASO_STYLES: Record<string, string> = {
     COMPENSADO: "bg-amber-100 text-amber-700 border-amber-200",
     OMITIDO: "bg-gray-100 text-gray-500 border-gray-200",
 };
+
+const LEYENDA = [
+    { color: "bg-emerald-300", texto: "Correcto" },
+    { color: "bg-amber-300", texto: "Procesando / compensado" },
+    { color: "bg-red-300", texto: "Error" },
+    { color: "bg-gray-300", texto: "Sin proveedores / sin registro / omitido" },
+    { color: "bg-gray-100 border border-gray-300", texto: "Atenuado: no se ejecutó" },
+];
 
 const PASOS_SYNC = [
     { clave: "ESB-VALIDATE", titulo: "Validate", sub: "Validar" },
@@ -86,7 +97,7 @@ function formatearFecha(f: string) {
     return f ? new Date(f).toLocaleString("es-PE") : "—";
 }
 
-// ── Diagrama del proceso (SVG) ───────────────────────────────
+// ── Diagrama del proceso (SVG, respaldo si el BPMN no carga) ─
 function Diagrama({ inst }: { inst: InstanciaProcesoDto | null }) {
     const pasoDe = (clave: string): PasoProcesoDto | undefined => {
         const lista = inst?.pasos.filter((p) => p.paso === clave) ?? [];
@@ -197,6 +208,7 @@ export default function ProcesosAdminPage() {
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState("");
     const [descargando, setDescargando] = useState(false);
+    const [bpmnFalla, setBpmnFalla] = useState(false);
 
     const cargar = useCallback(async () => {
         try {
@@ -227,6 +239,25 @@ export default function ProcesosAdminPage() {
         }
     }
 
+    // Descarga el BPMN pintado con el estado de la instancia seleccionada
+    async function bajarCaso() {
+        if (!actual) return;
+        setDescargando(true);
+        try {
+            const xml = colorearBpmn(await getBpmnXml(3), actual);
+            const url = URL.createObjectURL(new Blob([xml], { type: "application/xml" }));
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `reservar_y_pagar_${(actual.correlationId ?? actual.id).slice(0, 8)}_${actual.estado.toLowerCase()}.bpmn`;
+            a.click();
+            URL.revokeObjectURL(url);
+        } catch {
+            setError("No se pudo descargar el BPMN de este caso");
+        } finally {
+            setDescargando(false);
+        }
+    }
+
     const actual = instancias.find((i) => i.id === seleccion) ?? instancias[0] ?? null;
 
     const total = instancias.length;
@@ -246,6 +277,10 @@ export default function ProcesosAdminPage() {
                     </p>
                 </div>
                 <div className="flex gap-2">
+                    <Button size="sm" variant="outline" disabled={descargando || !actual} onClick={bajarCaso}>
+                        <Download className="h-3.5 w-3.5 mr-1.5" />
+                        Este caso (BPMN)
+                    </Button>
                     <Button size="sm" variant="outline" disabled={descargando} onClick={bajarBpmn}>
                         {descargando
                             ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
@@ -285,11 +320,21 @@ export default function ProcesosAdminPage() {
                     <h3 className="text-sm font-semibold text-gray-800">Diagrama del proceso</h3>
                     <p className="text-xs text-gray-500 mt-0.5">
                         {actual
-                            ? `Instancia seleccionada: ${actual.correlationId ? actual.correlationId.slice(0, 8) : actual.id.slice(0, 8)} · ${actual.estado}. Verde = correcto, rojo = error, ámbar = compensado, blanco = no se ejecutó.`
+                            ? `Instancia seleccionada: ${actual.correlationId ? actual.correlationId.slice(0, 8) : actual.id.slice(0, 8)} · ${actual.estado}`
                             : "Todavía no hay instancias. Haz una reserva para verla aquí."}
                     </p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-2 text-xs text-gray-600">
+                        {LEYENDA.map((l) => (
+                            <span key={l.texto} className="flex items-center gap-1.5">
+                                <span className={`inline-block w-3 h-3 rounded-sm ${l.color}`} />
+                                {l.texto}
+                            </span>
+                        ))}
+                    </div>
                 </div>
-                <Diagrama inst={actual} />
+                {bpmnFalla
+                    ? <Diagrama inst={actual} />
+                    : <DiagramaBpmn inst={actual} onError={() => setBpmnFalla(true)} />}
             </div>
 
             {/* Detalle de pasos */}

@@ -2,6 +2,7 @@
 "use client";
 export const dynamic = "force-dynamic";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
     Table, TableBody, TableCell, TableHead,
     TableHeader, TableRow,
@@ -9,13 +10,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-    RefreshCw, Loader2, AlertCircle, CheckCircle2, XCircle,
+    RefreshCw, Loader2, AlertCircle, ArrowRight,
 } from "lucide-react";
-import {
-    getOrdenesB2b, getConfigB2b, actualizarConfigB2b, OrdenProveedorDto,
-} from "@/lib/admin";
+import { getOrdenesB2b, OrdenProveedorDto } from "@/lib/admin";
 
 const ESTADO_STYLES: Record<string, string> = {
+    PENDIENTE: "bg-amber-100 text-amber-700 border-amber-200",
     ACEPTADA: "bg-emerald-100 text-emerald-700 border-emerald-200",
     RECHAZADA: "bg-red-100 text-red-600 border-red-200",
     ANULADA: "bg-gray-100 text-gray-600 border-gray-200",
@@ -35,10 +35,14 @@ Content-Type: application/json
 }
 
 Respuesta 200:  { "tipoDocumento": "ORDRSP", "estado": "ACEPTADA | RECHAZADA", "motivo": "..." }
+                (PENDIENTE: AQP Go envió la orden y la empresa aún no respondió; pasa a
+                ACEPTADA o RECHAZADA cuando responde en un reintento o reproceso)
 Respuesta 401:  token inválido o ausente
 Respuesta 409:  documento duplicado (idempotencia: no se crea otra orden)
 Respuesta 422:  documento inválido (faltan campos)
-Respuesta 503:  proveedor no disponible (se reintenta y, si agota, va a dead letter)
+Respuesta 503:  proveedor caído o sin respuesta dentro del tiempo límite (1,5 s):
+                se reintenta; tras 3 fallas seguidas el interruptor de circuito se abre
+                y, si se agotan los reintentos, el mensaje va a dead letter
 
 POST /api/b2b/proveedores/cambios   (ORDCHG: anula la orden de una reserva cancelada)`;
 
@@ -48,16 +52,12 @@ function formatearFecha(f: string) {
 
 export default function B2bAdminPage() {
     const [ordenes, setOrdenes] = useState<OrdenProveedorDto[]>([]);
-    const [disponible, setDisponible] = useState(true);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState("");
-    const [cambiando, setCambiando] = useState(false);
 
     const cargar = useCallback(async () => {
         try {
-            const [o, c] = await Promise.all([getOrdenesB2b(), getConfigB2b()]);
-            setOrdenes(o);
-            setDisponible(c.proveedoresDisponibles);
+            setOrdenes(await getOrdenesB2b());
             setError("");
         } catch {
             setError("Error al cargar las órdenes B2B");
@@ -72,18 +72,7 @@ export default function B2bAdminPage() {
         return () => clearInterval(t);
     }, [cargar]);
 
-    async function toggleDisponibilidad() {
-        setCambiando(true);
-        try {
-            const c = await actualizarConfigB2b(!disponible);
-            setDisponible(c.proveedoresDisponibles);
-        } catch {
-            setError("No se pudo cambiar la disponibilidad de los proveedores");
-        } finally {
-            setCambiando(false);
-        }
-    }
-
+    const pendientes = ordenes.filter((o) => o.estado === "PENDIENTE").length;
     const aceptadas = ordenes.filter((o) => o.estado === "ACEPTADA").length;
     const rechazadas = ordenes.filter((o) => o.estado === "RECHAZADA").length;
     const anuladas = ordenes.filter((o) => o.estado === "ANULADA").length;
@@ -110,32 +99,27 @@ export default function B2bAdminPage() {
                 </div>
             )}
 
-            {/* Simulación */}
-            <div className="bg-white border rounded-xl p-5 space-y-3">
+            {/* Simulación de fallas: ahora vive en Proveedores */}
+            <div className="bg-white border rounded-xl p-5 flex items-center justify-between gap-3 flex-wrap">
                 <div>
-                    <h3 className="text-sm font-semibold text-gray-800">Simular proveedores no disponibles</h3>
+                    <h3 className="text-sm font-semibold text-gray-800">Simular fallas de los proveedores</h3>
                     <p className="text-xs text-gray-500 mt-0.5">
-                        Solo para demostración. Con los proveedores caídos, la orden falla (HTTP 503), el suscriptor reintenta 3 veces y el mensaje queda en dead letter. Al reactivarlos, puedes reprocesar desde Mensajería.
+                        Cada proveedor es una empresa externa con su propio modo de falla (Caído, Lento, Intermitente) e interruptor de circuito.
+                        Se controlan desde la pantalla Proveedores.
                     </p>
                 </div>
-                <button
-                    disabled={cambiando}
-                    onClick={toggleDisponibilidad}
-                    className={`px-4 py-2 rounded-lg text-xs font-bold border transition-all flex items-center gap-2 disabled:opacity-50 ${disponible
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                        : "bg-red-50 text-red-600 border-red-200 hover:bg-red-100"
-                        }`}>
-                    {cambiando
-                        ? <Loader2 className="h-3 w-3 animate-spin" />
-                        : disponible ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
-                    {disponible ? "Proveedores disponibles — clic para simular caída" : "Proveedores CAÍDOS — clic para restablecer"}
-                </button>
+                <Link href="/admin/proveedores">
+                    <Button size="sm" variant="outline">
+                        Ir a Proveedores <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
+                    </Button>
+                </Link>
             </div>
 
             {/* Resumen */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
                 {[
-                    { label: "Órdenes recibidas", value: ordenes.length, color: "text-gray-800" },
+                    { label: "Órdenes", value: ordenes.length, color: "text-gray-800" },
+                    { label: "Pendientes", value: pendientes, color: "text-amber-600" },
                     { label: "Aceptadas", value: aceptadas, color: "text-emerald-600" },
                     { label: "Rechazadas", value: rechazadas, color: "text-red-600" },
                     { label: "Anuladas", value: anuladas, color: "text-gray-600" },
