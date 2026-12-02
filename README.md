@@ -36,7 +36,8 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 ## Proceso del Orquestador para Reserva y Pago, con Coreografia con tres consumidores.
-<img width="1506" height="682" alt="{8FC568E6-07A2-4CD5-9D34-3FA43738112D}" src="https://github.com/user-attachments/assets/056bce95-e8fc-4af8-bbf3-7facbd250508" />
+<img width="949" height="761" alt="{70619331-C5C9-4EBE-B45E-036E479B1F5C}" src="https://github.com/user-attachments/assets/3e24a1cb-86df-401e-8807-debc763a9d5c" />
+
 
 
 
